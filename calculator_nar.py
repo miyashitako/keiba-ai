@@ -38,7 +38,7 @@ import statistics
 from typing import Optional
 
 # バージョン識別用（お手元のファイルが最新か確認する用途）
-__version__ = "3.41-replicated_polish_region_up"
+__version__ = "3.42-dominance_bonus"
 
 # ── v3.41（2026/10/20）：3期間で再現した小さな残りの調整＋高知・兵庫の地区補正の増額 ──
 # 検証データ2期間（冬期2025-11-24〜2026-04-23／前年同季2025-04-24〜2025-09-23、v3.40）で
@@ -642,6 +642,23 @@ CENTRAL_TRANSFER_BONUS_PER_RACE = 5.4    # v3.41：×0.9（旧6.0）
 CENTRAL_TRANSFER_BONUS_MAX = 13.0         # v3.41：×0.9（旧14.5。表示が小数1桁のため13.05→13.0）
 CENTRAL_TRANSFER_LOW_RUNS_THRESHOLD = 2
 CENTRAL_TRANSFER_LOW_RUNS_DISCOUNT = 7.2   # v3.41：×0.9（旧8.0）
+
+# ── v3.42（2026/11/28）：圧勝実績・無敗の勝ち上がりの加点 ──
+# 現行は1着の走の着差を採点に使わず、圧勝の影響は「前走1着の昇級タグ」にしか入らなかった。
+# dominance_scan.py（NAR 4,008レース＋JRA 6,402レース）で、過去3走以内の圧勝（2着との差1.0秒以上）は、
+# 前走・2〜3走前のどちらも、JRA・NARとも全ブロックで過小評価（スコアに足すべき目安 前走約-5.6pt、
+# 2〜3走前約-7〜-8pt。0.5〜1.0秒の勝ちは約-2〜-4pt）。dominance_eval.py（NAR）で、測った目安の
+# 約2/3の点数で、1位予想の勝率 +0.7〜0.9pt、対数尤度 +33〜49、全ブロック正を確認。
+# 無敗の勝ち上がり（過去2〜5走が全て1着）はJRAで過小評価（目安-8.4pt）。NARは該当26頭で判断不能だが、
+# 向きは同じ（こうすけの競馬の知識に合わせて採用）。1戦1勝は再現しないので対象外。
+NAR_DOMINANT_WIN_WINDOW = 3          # 直近何走の中の圧勝を見るか（有効な走）
+NAR_DOMINANT_WIN_HI_SEC = 1.0        # 2着との差（秒）がこれ以上 → HI_PT
+NAR_DOMINANT_WIN_HI_PT = 4.0
+NAR_DOMINANT_WIN_LO_SEC = 0.5        # これ以上 → LO_PT（3走のうち最大の1つだけ。重ねない）
+NAR_DOMINANT_WIN_LO_PT = 2.0
+NAR_UNBEATEN_BONUS = 4.0             # 過去2〜5走が全て1着
+NAR_UNBEATEN_MIN_RUNS = 2
+NAR_UNBEATEN_MAX_RUNS = 5
 
 # ── v3.21（2026/9/17）：降格ボーナス新設（クラス降格・地区降格）─────────
 # 背景：これまで「格上→格下」の移動は、calc_momentum_bonus_nar()が
@@ -1746,6 +1763,7 @@ def calc_phase1_nar(
     use_dist_aptitude: bool = True,
     use_momentum: bool = True,
     race_date: str = "",
+    use_dominance: bool = True,
 ) -> Phase1Result:
     """
     NAR用Phase1スコア計算（v0.1）。
@@ -2265,6 +2283,31 @@ def calc_phase1_nar(
             result.best_time    = round(result.best_time    - _origin_adj, 3)
             result.note = (result.note
                            + f" [地区補正({'・'.join(_origin_adj_parts)}):{-_origin_adj:+.1f}]").strip()
+
+    # ── v3.42：圧勝実績・無敗の勝ち上がり ──
+    if use_dominance:
+        _runs_d = [pr for pr in past_races if getattr(pr, "finish", 0) and pr.finish > 0]
+        _dom_pt, _dom_label = 0.0, ""
+        for _k, _pr in enumerate(_runs_d[:NAR_DOMINANT_WIN_WINDOW], 1):
+            if _pr.finish == 1:
+                _m = -float(getattr(_pr, "margin", 0.0) or 0.0)     # 勝ち馬の着差は負（2着との差）
+                _p = (NAR_DOMINANT_WIN_HI_PT if _m >= NAR_DOMINANT_WIN_HI_SEC
+                      else NAR_DOMINANT_WIN_LO_PT if _m >= NAR_DOMINANT_WIN_LO_SEC else 0.0)
+                if _p > _dom_pt:
+                    _dom_pt, _dom_label = _p, f"{'前走' if _k == 1 else f'{_k}走前'}{_m:.1f}秒差"
+        _unb_pt = 0.0
+        if (NAR_UNBEATEN_MIN_RUNS <= len(_runs_d) <= NAR_UNBEATEN_MAX_RUNS
+                and all(pr.finish == 1 for pr in _runs_d)):
+            _unb_pt = NAR_UNBEATEN_BONUS
+        _dom_total = _dom_pt + _unb_pt
+        if _dom_total:
+            result.phase1_score = round(result.phase1_score - _dom_total, 3)
+            result.ability_avg  = round(result.ability_avg  - _dom_total, 3)
+            result.best_time    = round(result.best_time    - _dom_total, 3)
+            if _dom_pt:
+                result.note = (result.note + f" [圧勝実績({_dom_label}):-{_dom_pt:.1f}]").strip()
+            if _unb_pt:
+                result.note = (result.note + f" [無敗{len(_runs_d)}連勝:-{_unb_pt:.1f}]").strip()
 
     return result
 
