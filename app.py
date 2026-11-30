@@ -537,6 +537,7 @@ if st.session_state.phase2_results:
         import copy as _cp4
         _hs_ex = {h.number: h for h in st.session_state.horses}
         _ex_adjusted, _n_age, _n_jk, _n_tr = [], 0, 0, 0
+        _ex_unmatched = []     # (馬番, 馬名, 騎手が表に無い, 調教師が表に無い)：補正0（平均並み）で扱われる馬
         for r in _pace_base:
             _h_ex = _hs_ex.get(r.horse_number)
             _sc_now = r.phase2_score if use_phase2 else r.phase1_score
@@ -548,6 +549,10 @@ if st.session_state.phase2_results:
             _n_age += 1 if _age else 0
             _n_jk += 1 if _parts["jockey_matched"] else 0
             _n_tr += 1 if _parts["trainer_matched"] else 0
+            _jk_un = bool(str(getattr(_h_ex, "jockey", "") or "").strip()) and not _parts["jockey_matched"]
+            _tr_un = bool(str(getattr(_h_ex, "trainer", "") or "").strip()) and not _parts["trainer_matched"]
+            if _jk_un or _tr_un:
+                _ex_unmatched.append((r.horse_number, getattr(_h_ex, "name", ""), _jk_un, _tr_un))
             _pts = _parts["total"] * extras_scale
             if _pts == 0.0:
                 _ex_adjusted.append(r)
@@ -566,6 +571,18 @@ if st.session_state.phase2_results:
             st.warning("出馬表から年齢・調教師を取得できなかったため、年齢・調教師の補正は付いていません（騎手のみ）。")
         st.caption(f"年齢・騎手・調教師の補正（強さ×{extras_scale:.2f}）：年齢 {_n_age}/{_n_h}頭、"
                    f"騎手の名前一致 {_n_jk}頭、調教師の名前一致 {_n_tr}頭")
+        # 表に無い騎手・調教師（外国人騎手・海外の調教師・乗り数の少ない騎手など）は、補正0＝平均並みで扱われる。
+        # 日本の上位騎手・調教師の馬が大きな有利を受けるのと比べて、相対的に不利になるため、見えるようにする。
+        _both = [u for u in _ex_unmatched if u[2] and u[3]]
+        if len(_both) >= 3:
+            st.warning(f"騎手・調教師の両方が補正表に無い馬が{len(_both)}頭います（海外馬・外国人騎手が多い国際競走の可能性）。"
+                       "表に無い馬は補正0（平均並み）で扱われ、日本の上位騎手・調教師の馬より相対的に低く出ます。"
+                       "このレースでは、補正の比較は参考程度に見てください。")
+        if _ex_unmatched:
+            with st.expander(f"騎手・調教師が補正表に無い馬（補正0で扱い）：{len(_ex_unmatched)}頭"):
+                st.write("、".join(
+                    f"{no}番 {nm}（{'騎手' if jk else ''}{'・' if jk and tr else ''}{'調教師' if tr else ''}）"
+                    for no, nm, jk, tr in _ex_unmatched))
     # ─────────────────────────────────────────────────────────────────
 
     # 表示用ranking：Phase5適用済みならphase2_resultsを、未適用ならphase3_resultsを使う
