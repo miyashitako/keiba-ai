@@ -533,7 +533,30 @@ if st.session_state.phase2_results:
     # ── 年齢・騎手・調教師の補正（v1.7）────────────────────────────────
     # 補正pt（−＝有利、＋＝不利）× 強さ を、斤量補正の後のスコアに足す。有効走数0の馬は対象外。
     # 内訳はメモに [年騎調:…] として残す（記録・後の検証で差し引けるようにするため）。
-    if use_extras and EXTRAS_TABLE:
+    # 国際競走（海外馬・外国人騎手が多いレース）では、補正を全馬から外す（2026-12-01 こうすけの判断）。
+    # 判定：騎手・調教師の両方が補正表に無い馬が3頭以上（通常のレースでは、ほぼ起きない）。
+    # 表に無い馬は補正0（平均並み）になり、日本の上位騎手・調教師の馬だけが大きな有利を受けて、比較が公平でなくなるため。
+    _apply_extras = bool(use_extras and EXTRAS_TABLE)
+    _intl_race = False
+    if _apply_extras:
+        _hs_pre = {h.number: h for h in st.session_state.horses}
+        _n_both_pre = 0
+        for _r0 in _pace_base:
+            _h0 = _hs_pre.get(_r0.horse_number)
+            if _h0 is None:
+                continue
+            _p0 = _extras_points(EXTRAS_TABLE, "JRA", getattr(_h0, "age", None), _h0.jockey, getattr(_h0, "trainer", ""))
+            _jk0 = bool(str(getattr(_h0, "jockey", "") or "").strip()) and not _p0["jockey_matched"]
+            _tr0 = bool(str(getattr(_h0, "trainer", "") or "").strip()) and not _p0["trainer_matched"]
+            _n_both_pre += 1 if (_jk0 and _tr0) else 0
+        _intl_race = _n_both_pre >= 3
+        if _intl_race:
+            _force_intl = st.checkbox("国際競走でも、年齢・騎手・調教師の補正を適用する", value=False, key="extras_force_intl")
+            if not _force_intl:
+                _apply_extras = False
+                st.info(f"国際競走の可能性（騎手・調教師の両方が補正表に無い馬が{_n_both_pre}頭）のため、"
+                        "年齢・騎手・調教師の補正は適用していません。")
+    if _apply_extras:
         import copy as _cp4
         _hs_ex = {h.number: h for h in st.session_state.horses}
         _ex_adjusted, _n_age, _n_jk, _n_tr = [], 0, 0, 0
