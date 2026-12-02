@@ -5,7 +5,7 @@ netkeiba スクレイピングモジュール
 """
 
 # バージョン識別用（お手元のファイルが最新か確認する用途）
-__version__ = "2.4-extras_attach"
+__version__ = "2.5-age_num_field"
 
 import requests
 import datetime
@@ -89,6 +89,7 @@ class Horse:
     weight_carried: float = 55.0
     past_races: list = field(default_factory=list)
     sex: str = ""   # 性別：牡/牝/騸（v1.1追加）
+    age_num: "int | None" = None   # 年齢（性齢の数字。NARの2歳限定戦の判定に使う。scraper_nar v3.42／scraper v2.5追加）
 
 
 # ──────────────────────────────────────────────

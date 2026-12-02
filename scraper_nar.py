@@ -769,7 +769,10 @@ def fetch_all_horses_nar_backtest(
         # 飛ばされる事象が確認されたため）。非開催のレースは毎回取り直しになるが、
         # バッチの進捗ファイルで処理済みになるので実害は小さい。
         if cached is not None and cached[1]:
-            race_info, horses = cached
+            # v3.42：年齢（age_num）が1頭も入っていない古いキャッシュは使わず、結果ページを取り直す
+            # （年齢の保存を追加する前に作られたキャッシュでは、2歳限定戦を判定できないため）。
+            if any(getattr(h, "age_num", None) is not None for h in cached[1]):
+                race_info, horses = cached
 
     if race_info is None:
         race_info, horses = fetch_race_result_nar(race_id)
