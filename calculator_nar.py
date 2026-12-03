@@ -1852,6 +1852,7 @@ def calc_phase1_nar(
     discounted_race_count = 0
     overclass_discounted_count = 0
     jra_origin_discounted_count = 0  # v3.25追加
+    jra_origin_waived_count = 0      # v3.42追加：JRA時代の走のうち、免除によって実際にペナルティが消えた走数（表示用）
     kumi_discounted_count = 0  # v3.26追加：組差による部分割引の発生回数
     raw_pen_total = 0.0  # 近走不振キャップ判定用：割引前の生ペナルティ合計
     discount_by_race = {}  # v3.22追加：calc_recent_form_penalty_nar用に持ち回す
@@ -1921,6 +1922,11 @@ def calc_phase1_nar(
                 discounted_race_count += 1
             if is_jra_origin:
                 jra_origin_discounted_count += 1
+                # 表示用：免除しなかった場合の点との差が、実際に免除した大敗・最下位圏ペナルティ（1着や好走では0）
+                _pt_nodisc = calc_race_point_nar(pr.finish, gap, pr.race_class, pr.weight_carried, fs,
+                                                 penalty_discount=0.0, class_base_override=_class_base_override)
+                if _pt_nodisc is not None and _pt_nodisc - pt > 1e-9:
+                    jra_origin_waived_count += 1
             elif class_gap_discount >= 1.0:
                 overclass_discounted_count += 1
             elif class_gap_discount > 0 and not (is_discounted and TOUGHER_REGION_PENALTY_DISCOUNT >= class_gap_discount):
@@ -1963,7 +1969,10 @@ def calc_phase1_nar(
     if overclass_discounted_count > 0:
         result.note = (result.note + f" [格上挑戦{overclass_discounted_count}走の大敗ペナルティ免除]").strip()
     if jra_origin_discounted_count > 0:
-        result.note = (result.note + f" [JRA時代{jra_origin_discounted_count}走の大敗ペナルティ免除]").strip()
+        # v3.42：文言を実態に合わせた。N走＝JRA時代の走で採点したもの（大敗の有無に関係なく数える）。
+        # 「免除した大敗M走」＝実際に免除でペナルティが消えた走数。1着や好走だけなら0走で、スコアへの影響はない。
+        # （先頭の「[JRA時代」は、分析スクリプトがJRA出身の判定に使うので変えない）
+        result.note = (result.note + f" [JRA時代{jra_origin_discounted_count}走:大敗ペナルティ免除の扱い(免除した大敗{jra_origin_waived_count}走)]").strip()
     if kumi_discounted_count > 0:
         result.note = (result.note + f" [組差{kumi_discounted_count}走の大敗ペナルティ一部軽減]").strip()
 
